@@ -160,8 +160,8 @@ async function openView(m){
     if(error){ if(b){ b.disabled=false; b.textContent='📖 افتح البريد'; } return alert('تعذر فتح البريد، حاول مرة أخرى'); }
     const d = data[0]; let att = '';
     for(const a of (d.attachments||[])){
-      const {data:u} = await sb.storage.from('attachments').createSignedUrl(a.path, 3600);
-      if(!u) continue;
+      const {data:u,error:ue} = await sb.storage.from('attachments').createSignedUrl(a.path, 3600);
+      if(ue||!u){ att += `<div class="err">⚠️ تعذر عرض المرفق: ${esc(a.name)}<br><span class="mut" dir="ltr">${esc(ue&&ue.message||'')}</span></div>`; continue; }
       att += (a.type||'').startsWith('image/') ? `<img class="att" src="${u.signedUrl}" alt="">` : `<a class="file" href="${u.signedUrl}" target="_blank">📎 اضغط لفتح الملف: ${esc(a.name)}</a>`;
     }
     shell(`<button class="back" id="bk">→ رجوع للبريد</button><h2>${esc(m.title)}</h2>
