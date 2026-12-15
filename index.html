@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>بريد مراقبة التربية والتعليم - سلوق</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14532d">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--g:#14532d;--g2:#166534;--bg:#f3f1ea;--card:#fff;--ink:#1c1917;--mut:#6b6b63;--red:#b91c1c;--amb:#b45309;--line:#e2dfd3}
+*{box-sizing:border-box}
+html,body{margin:0;background:#d9d6c9}
+body{font-family:Cairo,Tahoma,sans-serif;font-size:18px;color:var(--ink)}
+#app{max-width:480px;min-height:100vh;margin:0 auto;background:var(--bg);padding-bottom:40px;box-shadow:0 0 30px #0002}
+header{background:var(--g);color:#fff;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:5}
+header b{font-size:19px;font-weight:800}
+header button{background:#ffffff26;color:#fff;border:0;border-radius:8px;padding:6px 12px;font:inherit;font-size:15px}
+main{padding:14px}
+h2{font-size:20px;margin:6px 0 12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+.card.click{cursor:pointer}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.mut{color:var(--mut);font-size:15px}
+label{display:block;font-weight:600;margin:12px 0 4px}
+input,select,textarea{width:100%;font:inherit;padding:12px;border:1.5px solid #c9c5b4;border-radius:10px;background:#fff}
+input[type=checkbox],input[type=radio]{width:22px;height:22px;margin-left:8px}
+.chk{display:flex;align-items:center;padding:8px 0;font-weight:400;margin:0}
+.btn{display:block;width:100%;background:var(--g);color:#fff;border:0;border-radius:12px;padding:15px;font:inherit;font-weight:800;margin-top:14px}
+.btn.alt{background:#fff;color:var(--g);border:2px solid var(--g)}
+.btn.sm{display:inline-block;width:auto;padding:7px 12px;font-size:15px;margin:0}
+.tag{font-size:14px;font-weight:800;padding:3px 10px;border-radius:99px;white-space:nowrap}
+.t-new{background:#dcfce7;color:var(--g2)}.t-urg{background:#fee2e2;color:var(--red)}
+.t-late{background:var(--red);color:#fff}.t-ok{background:#e7e5da;color:var(--mut)}
+.banner{background:var(--red);color:#fff;border-radius:12px;padding:14px;font-weight:800;margin-bottom:12px;text-align:center}
+.tabs{display:flex;gap:6px;margin-bottom:12px}
+.tabs button{flex:1;padding:11px 4px;border:0;border-radius:10px;background:#e7e5da;font:inherit;font-size:16px;font-weight:600}
+.tabs button.on{background:var(--g);color:#fff}
+.err{color:var(--red);font-weight:600;margin-top:10px}
+.body{white-space:pre-wrap;line-height:1.9}
+img.att{width:100%;border-radius:10px;margin:8px 0}
+a.file{display:block;padding:12px;background:#eef2ea;border-radius:10px;margin:8px 0;color:var(--g);font-weight:600;word-break:break-all}
+.pin{text-align:center;font-size:26px;letter-spacing:8px}
+.lnk{background:none;border:0;color:var(--mut);font:inherit;font-size:15px;text-decoration:underline;margin-top:16px;width:100%}
+.st{display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-top:1px solid var(--line);font-size:16px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+// ===== الإعداد: ضع بياناتك من Supabase > Project Settings > API =====
+const SUPABASE_URL = 'https://ugvhddkurjxpzkprqdqp.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_PivFWV7dDlCdBQiUNhXwTw_3IRA0O33';
+// ====================================================================
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const app = document.getElementById('app');
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = d => new Date(d).toLocaleString('ar', {dateStyle:'short', timeStyle:'short'});
+const isLate = m => m.urgent && !m.received_at && Date.now() - new Date(m.created_at) > 48*36e5;
+const shell = (inner, out=true) => app.innerHTML =
+  `<header><b>بريد مراقبة سلوق</b>${out?'<button id="out">خروج</button>':''}</header><main>${inner}</main>`;
+const $ = s => document.querySelector(s);
+const on = (s, ev, fn) => { const e = $(s); if (e) e.addEventListener(ev, fn); };
+function bindOut(){ on('#out','click', async()=>{ await sb.auth.signOut(); start(); }); }
+
+async function start(){
+  const {data:{session}} = await sb.auth.getSession();
+  if(!session) return loginView();
+  const {data} = await sb.from('admins').select('id');
+  data && data.length ? adminView('track') : inboxView();
+}
+
+// ---------- الدخول ----------
+async function loginView(admin=false){
+  if(admin){
+    shell(`<h2>دخول المدير العام</h2><label>البريد</label><input id="em" type="email" dir="ltr">
+    <label>كلمة السر</label><input id="pw" type="password" dir="ltr"><button class="btn" id="go">دخول</button>
+    <div class="err" id="er"></div><button class="lnk" id="back">رجوع</button>`, false);
+    on('#back','click',()=>loginView());
+    on('#go','click',()=>doLogin($('#em').value.trim(), $('#pw').value));
+    return;
+  }
+  shell(`<h2>تسجيل الدخول</h2><label>اختر مؤسستك</label><select id="sc"><option>جاري التحميل...</option></select>
+  <label>الرقم السري (6 أرقام)</label><input id="pw" class="pin" type="tel" inputmode="numeric" maxlength="6" dir="ltr">
+  <button class="btn" id="go">دخول</button><div class="err" id="er"></div>
+  <button class="lnk" id="adm">دخول المدير العام</button>`, false);
+  const {data} = await sb.rpc('school_list');
+  $('#sc').innerHTML = (data||[]).map(s=>`<option value="${esc(s.email)}">${esc(s.name)}</option>`).join('') || '<option>لا توجد مؤسسات</option>';
+  on('#adm','click',()=>loginView(true));
+  on('#go','click',()=>doLogin($('#sc').value, $('#pw').value));
+}
+async function doLogin(email, password){
+  $('#er').textContent = '';
+  const {error} = await sb.auth.signInWithPassword({email, password});
+  if(error) $('#er').textContent = 'الرقم السري غير صحيح'; else start();
+}
+
+// ---------- المؤسسة ----------
+async function inboxView(){
+  const {data} = await sb.rpc('my_inbox');
+  const list = data || [];
+  const pend = list.filter(m=>!m.received_at).length;
+  const old = list.filter(m=>m.urgent&&!m.received_at&&Date.now()-new Date(m.created_at)>24*36e5).length;
+  shell(`${pend?`<div class="banner">لديك ${pend} بريد جديد بانتظار الإقرار</div>`:''}${old?`<div class="banner" style="background:var(--amb)">تذكير: ${old} بريد عاجل مرّ عليه أكثر من 24 ساعة دون إقرار</div>`:''}
+  <h2>البريد الوارد</h2>${list.map(m=>`<div class="card click" data-id="${m.id}">
+    <div class="row"><b>${esc(m.title)}</b>
+    ${isLate(m)?'<span class="tag t-late">متأخر</span>':!m.received_at?`<span class="tag ${m.urgent?'t-urg':'t-new'}">${m.urgent?'عاجل':'جديد'}</span>`:'<span class="tag t-ok">تم الاستلام</span>'}</div>
+    <div class="mut">${fmt(m.created_at)}</div></div>`).join('') || '<p class="mut">لا يوجد بريد.</p>'}`);
+  bindOut();
+  document.querySelectorAll('.card.click').forEach(c=>c.onclick=()=>openView(list.find(m=>m.id===c.dataset.id)));
+}
+async function openView(m){
+  const showBody = async () => {
+    const {data,error} = await sb.rpc('open_message',{mid:m.id});
+    if(error) return alert('تعذر فتح البريد');
+    const d = data[0]; let att = '';
+    for(const a of (d.attachments||[])){
+      const {data:u} = await sb.storage.from('attachments').createSignedUrl(a.path, 3600);
+      if(!u) continue;
+      att += (a.type||'').startsWith('image/') ? `<img class="att" src="${u.signedUrl}">` : `<a class="file" href="${u.signedUrl}" target="_blank">📎 ${esc(a.name)}</a>`;
+    }
+    shell(`<button class="btn alt sm" id="bk">رجوع</button><h2>${esc(m.title)}</h2>
+    <div class="card"><div class="body">${esc(d.body)}</div>${att}</div>`); bindOut(); on('#bk','click',inboxView);
+  };
+  if(m.received_at) return showBody();
+  shell(`<button class="btn alt sm" id="bk">رجوع</button><h2>${esc(m.title)}</h2>
+  <div class="card"><p>لعرض محتوى البريد والمرفقات، يجب أولاً الإقرار بالاستلام.</p>
+  <button class="btn" id="ack">إقرار بالاستلام وفتح البريد</button></div>`); bindOut();
+  on('#bk','click',inboxView); on('#ack','click',showBody);
+}
+
+// ---------- الإدارة ----------
+function tabs(cur){
+  return `<div class="tabs">${[['new','بريد جديد'],['track','المتابعة'],['sch','المؤسسات']].map(([k,t])=>`<button data-t="${k}" class="${k===cur?'on':''}">${t}</button>`).join('')}</div>`;
+}
+async function adminView(tab){
+  const bind = () => { bindOut(); document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>adminView(b.dataset.t)); };
+  if(tab==='new') return composeView(bind);
+  if(tab==='track') return trackView(bind);
+  return schoolsView(bind);
+}
+async function composeView(bind){
+  const {data:sc} = await sb.from('schools').select('*').order('name');
+  shell(`${tabs('new')}<div class="card"><label>العنوان</label><input id="ti">
+  <label>النص</label><textarea id="bo" rows="5"></textarea>
+  <label>المرفقات (صور ومستندات)</label><input id="fi" type="file" multiple>
+  <label class="chk"><input id="ur" type="checkbox">بريد عاجل</label>
+  <label class="chk"><input type="radio" name="to" value="all" checked>إلى جميع المؤسسات</label>
+  <label class="chk"><input type="radio" name="to" value="pick">إلى مؤسسات محددة</label>
+  <div id="pk" style="display:none;max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:6px 10px">
+  ${(sc||[]).map(s=>`<label class="chk"><input type="checkbox" value="${s.id}">${esc(s.name)}</label>`).join('')}</div>
+  <button class="btn" id="send">نشر البريد</button><div class="err" id="er"></div></div>`);
+  bind();
+  document.querySelectorAll('[name=to]').forEach(r=>r.onchange=()=>$('#pk').style.display=r.value==='pick'&&r.checked?'block':'none');
+  on('#send','click', async()=>{
+    const title=$('#ti').value.trim(); if(!title) return $('#er').textContent='اكتب العنوان';
+    const all = document.querySelector('[name=to]:checked').value==='all';
+    const ids=[...document.querySelectorAll('#pk input:checked')].map(i=>i.value);
+    if(!all && !ids.length) return $('#er').textContent='اختر مؤسسة واحدة على الأقل';
+    $('#send').disabled=true; $('#send').textContent='جاري النشر...';
+    const id=crypto.randomUUID(), att=[];
+    for(const [i,f] of [...$('#fi').files].entries()){
+      const ext=(f.name.split('.').pop()||'bin').replace(/[^a-z0-9]/gi,'');
+      const path=`${id}/${Date.now()}_${i}.${ext}`;
+      const {error}=await sb.storage.from('attachments').upload(path,f);
+      if(error){ $('#er').textContent='فشل رفع '+f.name; $('#send').disabled=false; $('#send').textContent='نشر البريد'; return; }
+      att.push({path,name:f.name,type:f.type});
+    }
+    const {error}=await sb.from('messages').insert({id,title,body:$('#bo').value,urgent:$('#ur').checked,to_all:all,target_ids:all?[]:ids,attachments:att});
+    if(error){ $('#er').textContent='تعذر النشر'; $('#send').disabled=false; return; }
+    const txt=`يوجد بريد جديد${$('#ur').checked?' (عاجل)':''} من المراقبة. يرجى فتح الموقع والإقرار بالاستلام.`;
+    shell(`${tabs('new')}<div class="card"><h2>تم النشر ✓</h2><p class="mut">انسخ هذه الرسالة وضعها في مجموعة واتساب (دون ذكر العنوان):</p>
+    <div class="card body" id="tx">${esc(txt)}</div><button class="btn" id="cp">نسخ الرسالة</button>
+    <button class="btn alt" id="more">بريد آخر</button></div>`); bind();
+    on('#cp','click',async()=>{ try{await navigator.clipboard.writeText(txt);$('#cp').textContent='تم النسخ ✓';}catch(e){} });
+    on('#more','click',()=>adminView('new'));
+  });
+}
+async function trackView(bind){
+  const [{data:ms},{data:rc},{data:sc}] = await Promise.all([
+    sb.from('messages').select('*').order('created_at',{ascending:false}),
+    sb.from('receipts').select('*'), sb.from('schools').select('*').order('name')]);
+  const rows=(ms||[]).map(m=>{
+    const tg=(sc||[]).filter(s=>m.to_all||(m.target_ids||[]).includes(s.id));
+    const st=tg.map(s=>{const r=(rc||[]).find(x=>x.message_id===m.id&&x.school_id===s.id);
+      return {s,r,late:isLate({urgent:m.urgent,created_at:m.created_at,received_at:r&&r.received_at})};});
+    return {m,st,done:st.filter(x=>x.r).length,late:st.filter(x=>x.late).length};
+  });
+  const lateNames=[...new Set(rows.flatMap(r=>r.st.filter(x=>x.late).map(x=>x.s.name)))];
+  const lateTxt=`تذكير: المؤسسات التالية لم تُقرّ بالاستلام لبريد عاجل مضى عليه أكثر من 48 ساعة: ${lateNames.join('، ')}. يرجى فتح الموقع والإقرار.`;
+  shell(`${tabs('track')}${lateNames.length?`<div class="banner">${lateNames.length} مؤسسة متأخرة<br><button class="btn alt sm" id="lt" style="margin-top:8px">نسخ تذكير للمجموعة</button></div>`:''}${rows.map(({m,st,done,late})=>`<div class="card"><div class="row click" data-m="${m.id}" style="cursor:pointer">
+    <b>${esc(m.title)}</b>${m.urgent?'<span class="tag t-urg">عاجل</span>':''}</div>
+    <div class="mut">${fmt(m.created_at)} • استلم ${done} من ${st.length}${late?` • <b style="color:var(--red)">متأخر ${late}</b>`:''}</div>
+    <div class="det" id="d${m.id}" style="display:none;margin-top:8px">${st.map(({s,r,late})=>`<div class="st"><span>${esc(s.name)}</span>
+    <span>${r?`<span class="tag t-ok">${fmt(r.received_at)}</span>`:`<span class="tag ${late?'t-late':'t-urg'}">${late?'متأخر':'لم يستلم'}</span>
+    ${s.phone?`<a class="tag t-new" target="_blank" href="https://wa.me/${esc(s.phone.replace(/\D/g,''))}?text=${encodeURIComponent('تذكير: لديكم بريد بانتظار الإقرار بالاستلام على الموقع.')}">واتساب</a>`:''}`}</span></div>`).join('')}<button class="btn alt sm" data-del="${m.id}" style="margin-top:10px;color:var(--red);border-color:var(--red)">حذف البريد</button></div></div>`).join('')||'<p class="mut">لا يوجد بريد منشور.</p>'}`);
+  bind();
+  on('#lt','click',async()=>{ try{await navigator.clipboard.writeText(lateTxt);$('#lt').textContent='تم النسخ ✓';}catch(e){} });
+  document.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{
+    if(!confirm('حذف هذا البريد نهائياً مع مرفقاته؟')) return;
+    const m=ms.find(x=>x.id===b.dataset.del), p=(m.attachments||[]).map(a=>a.path);
+    if(p.length) await sb.storage.from('attachments').remove(p);
+    await sb.from('messages').delete().eq('id',m.id); trackView(bind);
+  });
+  document.querySelectorAll('[data-m]').forEach(e=>e.onclick=()=>{const d=$('#d'+e.dataset.m);d.style.display=d.style.display==='none'?'block':'none';});
+}
+async function schoolsView(bind){
+  const {data:sc} = await sb.from('schools').select('*').order('name');
+  shell(`${tabs('sch')}<div class="card"><b>إضافة مؤسسات</b><p class="mut">سطر لكل مؤسسة: الاسم، رقم الهاتف، الرقم السري (6 أرقام)<br>مثال: ابتدائية النور، 9665XXXXXXXX، 483920</p>
+  <textarea id="bl" rows="6" dir="rtl"></textarea><button class="btn" id="add">إضافة</button><div class="err" id="er"></div></div>
+  <h2>المؤسسات (${(sc||[]).length})</h2>${(sc||[]).map(s=>`<div class="card"><b>${esc(s.name)}</b><div class="mut" dir="ltr" style="text-align:right">${esc(s.phone||'')}</div>
+  <div style="display:flex;gap:8px;margin-top:8px"><button class="btn alt sm" data-ed="${s.id}">تعديل</button><button class="btn alt sm" data-rm="${s.id}" style="color:var(--red);border-color:var(--red)">حذف</button></div></div>`).join('')}`);
+  bind();
+  document.querySelectorAll('[data-ed]').forEach(b=>b.onclick=async()=>{
+    const s=sc.find(x=>x.id===b.dataset.ed);
+    const n=prompt('اسم المؤسسة',s.name); if(n===null) return;
+    const ph=prompt('رقم الهاتف',s.phone||''); if(ph===null) return;
+    const pin=prompt('رقم سري جديد (6 أرقام) - اتركه فارغاً لعدم التغيير',''); if(pin===null) return;
+    if(pin && !/^\d{6}$/.test(pin)) return alert('الرقم السري يجب أن يكون 6 أرقام');
+    await sb.from('schools').update({name:n.trim()||s.name,phone:ph.trim()}).eq('id',s.id);
+    if(pin){ const {error}=await sb.rpc('admin_set_pin',{sid:s.id,pin}); if(error) return alert('تعذر تغيير الرقم السري، تأكد من تشغيل ملف supabase-update.sql'); }
+    schoolsView(bind);
+  });
+  document.querySelectorAll('[data-rm]').forEach(b=>b.onclick=async()=>{
+    const s=sc.find(x=>x.id===b.dataset.rm);
+    if(!confirm('حذف مؤسسة '+s.name+' نهائياً مع حسابها؟')) return;
+    await sb.rpc('admin_delete_school',{sid:s.id}); schoolsView(bind);
+  });
+  on('#add','click', async()=>{
+    const sb2 = supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
+    const lines=$('#bl').value.split('\n').map(l=>l.split(/[,،]/).map(x=>x.trim())).filter(a=>a[0]);
+    let ok=0,bad=[];
+    $('#add').disabled=true;
+    for(const [name,phone,pin] of lines){
+      if(!/^\d{6}$/.test(pin||'')){bad.push(name);continue;}
+      const {error}=await sb2.auth.signUp({email:`s${Date.now()}${Math.floor(Math.random()*1e4)}@saluq.app`,password:pin,options:{data:{school_name:name,phone}}});
+      error?bad.push(name):ok++;
+    }
+    if(bad.length){ $('#add').disabled=false; $('#er').textContent=`تمت إضافة ${ok}. لم تُضف: ${bad.join('، ')}`; }
+    else adminView('sch');
+  });
+}
+start();
+</script>
+</body>
+</html>
